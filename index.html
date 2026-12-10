@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="棚卸し">
+<meta name="theme-color" content="#d7ae74">
+<title>簡易棚卸し</title>
+<meta name="claude:search" content="スマホで使う簡易棚卸しツール。バーコードをスキャンして数量を入力するか、1個ずつ連続スキャンでカウントする。箱ごとにリカウントして1回目と照合でき、箱を別の棚へ移動できる。在庫数はCSVで書き出せる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 倉庫の現場道具。速く、間違えにくく、指で押しやすい
+   IDEA: 段ボール箱に貼る荷札（クラフト紙＋黒文字）と集計表
+   PICTURE: 今の箱の荷札カードと、最後に読んだ商品の大きな数字
+   COLOUR/TYPE: クラフト茶が主、黒インク、青が操作、赤が不一致。Zen Kaku Gothic New＋数字はBarlow Condensed
+   LAYOUT: 1カラム、上から 荷札→読取→直近→箱の中身→全体一覧→書き出し */
+:root{color-scheme:light dark;--bg:light-dark(#f6f3ee,#14110d);--card:light-dark(#fff,#1f1b16);--ink:light-dark(#191714,#f1ece4);--mute:light-dark(#6d655b,#a99f92);--kraft:light-dark(#d7ae74,#8a6a3e);--kraft2:light-dark(#c39558,#6f5330);--line:light-dark(#e3dccf,#3a332a);--blue:light-dark(#1c4fe6,#7d9dff);--red:light-dark(#d1222f,#ff6b74);--ok:light-dark(#0d7680,#4fc3cc)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:720px;margin:0 auto;padding:0 max(4vw,14px) 60px}
+.num{font-family:"Barlow Condensed","Zen Kaku Gothic New",sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);padding:0 14px;cursor:pointer;font-weight:700}
+button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+button.warn{color:var(--red);border-color:var(--red)}
+input{min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);padding:0 12px;width:100%}
+h2{font-size:20px;margin:28px 0 10px;line-height:1.2}
+.small{font-size:13px;color:var(--mute)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--kraft);border-bottom:3px solid var(--kraft2)}
+header .wrap{display:flex;justify-content:space-between;align-items:center;padding-block:12px;padding-bottom:12px}
+header h1{font-size:22px;margin:0;font-weight:900;letter-spacing:.02em;color:#1a140c}
+#sync{font-size:13px;color:#2a2014;background:rgba(255,255,255,.45);padding:3px 10px;border-radius:99px}
+</style>
+<header><div class="wrap"><h1>簡易棚卸し</h1><span id="sync">読込中…</span></div></header>
+
+<style>
+.tag{position:relative;margin-top:16px;background:var(--kraft);border:2px solid var(--kraft2);border-radius:14px;padding:16px 16px 14px;color:#1a140c;box-shadow:0 3px 0 var(--kraft2)}
+.tag::before{content:"";position:absolute;top:14px;right:16px;width:16px;height:16px;border-radius:50%;background:var(--bg);border:2px solid var(--kraft2)}
+.tag .lab{font-size:13px;font-weight:700;opacity:.75}
+.tag .box{font-size:clamp(30px,8vw,44px);font-weight:900;line-height:1.05;margin:2px 0 4px;overflow-wrap:anywhere;padding-right:28px}
+.tag .shelf{font-weight:700}
+.tag button{background:rgba(255,255,255,.7);border-color:rgba(0,0,0,.25);color:#1a140c}
+.rcbar{margin-top:10px;background:#1a140c;color:#ffd98a;border-radius:10px;padding:8px 12px;font-weight:700;font-size:14px}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;margin-top:14px;background:var(--card)}
+.seg button{border:0;border-radius:0;min-height:48px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.scan{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:10px}
+.scan input{font-size:20px;min-height:54px;font-family:"Barlow Condensed",sans-serif;letter-spacing:.04em}
+.scan button{min-height:54px}
+.cams{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.bigcam{width:100%;min-height:64px;margin-top:10px;font-size:19px}
+#cam{position:fixed;inset:0;background:#000;z-index:8;display:none;color:#fff;font-weight:700}
+#cam.on{display:block}
+#cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#cam button{background:none;border:0;color:#fff;min-height:44px;padding:0 6px;font-size:inherit}
+#camBack{position:absolute;left:max(10px,env(safe-area-inset-left));top:calc(env(safe-area-inset-top) + 8px);width:52px;z-index:2}
+.cset{position:absolute;right:max(12px,env(safe-area-inset-right));top:calc(env(safe-area-inset-top) + 8px);display:grid;gap:6px;justify-items:end;font-size:19px;text-shadow:0 1px 4px rgba(0,0,0,.7);z-index:2}
+.cset button{border:2px solid transparent!important;border-radius:9px!important;min-width:52px}
+.cset button[aria-pressed=true]{border-color:#fff!important}
+.frame{position:absolute;left:6%;right:6%;top:30%;height:24%;background:rgba(255,255,255,.08);transition:background .15s}
+.frame i{position:absolute;width:42px;height:42px;border:4px solid #ef5a4c;transition:border-color .15s}
+.frame i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0}.frame i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0}
+.frame i:nth-child(3){left:0;bottom:0;border-right:0;border-top:0}.frame i:nth-child(4){right:0;bottom:0;border-left:0;border-top:0}
+.frame.hit{background:rgba(79,195,204,.3)}.frame.hit i{border-color:#4fc3cc}
+.cinfo{position:absolute;left:0;right:0;bottom:0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.85) 28%);z-index:2}
+.cbox{font-size:14px;opacity:.85}
+.cgrid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;margin-top:4px}
+#cName{font-size:17px;line-height:1.3;overflow-wrap:anywhere}#cCode{font-size:13px;opacity:.75}
+#cNum{font-size:72px;line-height:.85}
+.crow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.crow button{border:1.5px solid rgba(255,255,255,.5)!important;border-radius:10px!important;min-height:50px!important}
+#cMode{background:#fff!important;color:#111!important}
+</style>
+<div class="wrap">
+  <section class="tag" id="tag"></section>
+  <div class="seg" role="group" aria-label="入力方法">
+    <button id="mQty" aria-pressed="true">スキャン→数を入力</button>
+    <button id="mOne" aria-pressed="false">1個ずつカウント</button>
+  </div>
+  <form class="scan" id="scanForm" autocomplete="off">
+    <input id="scanIn" inputmode="numeric" placeholder="JANをスキャン／入力" aria-label="バーコード">
+    <button class="pri" type="submit">読取</button>
+  </form>
+  <button id="liveBtn" type="button" class="pri bigcam">カメラで読取</button>
+  <div class="cams"><button id="photoBtn" type="button">写真で読取</button><span></span></div>
+  <input type="file" id="photoIn" accept="image/*" capture="environment" hidden>
+  <div id="cam">
+    <video id="vid" playsinline muted autoplay></video>
+    <button id="camBack" aria-label="戻る"><svg width="28" height="44" viewBox="0 0 28 44"><path d="M22 6 6 22l16 16" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="cset">
+      <div id="rowFlash">Flash: <button data-fl="1">On</button><button data-fl="0">Off</button></div>
+      <div>連続読取: <button data-ct="1">On</button><button data-ct="0">Off</button></div>
+      <div>タイプ: <button id="typeBtn" aria-pressed="false">JAN</button></div>
+    </div>
+    <div class="frame" id="frame"><i></i><i></i><i></i><i></i></div>
+    <div class="cinfo">
+      <div class="cbox" id="cBox"></div>
+      <div class="cgrid"><div><div id="cName"></div><div id="cCode" class="num"></div></div><div id="cNum" class="num"></div></div>
+      <div class="crow"><button id="cMode"></button><button id="cUndo">1つ戻す</button></div>
+    </div>
+  </div>
+  <p class="small" id="hint">「カメラで読取」はバーコードに向けるだけで自動で記録します。外付けスキャナも入力欄に直接読み込めます。箱の名前を書いたバーコードを読むと、その箱に切り替わります。</p>
+</div>
+
+<style>
+.last{margin-top:6px;background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:14px 16px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center}
+.last .nm{font-weight:700;overflow-wrap:anywhere;line-height:1.35}
+.last .cd{font-size:13px;color:var(--mute)}
+.last .big{grid-row:1/span 2;grid-column:2;font-size:clamp(56px,16vw,84px);font-weight:700;line-height:.9;text-align:right}
+.last .acts{grid-column:1/-1;margin-top:8px}
+.last.flash{animation:fl .35s}
+@keyframes fl{from{background:var(--kraft)}}
+</style>
+<div class="wrap"><div class="last" id="last"></div></div>
+
+<style>
+.list{background:var(--card);border:1.5px solid var(--line);border-radius:14px;overflow:hidden}
+.it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:10px 12px;border-top:1px solid var(--line);align-items:center}
+.it:first-child{border-top:0}
+.it .nm{font-weight:700;line-height:1.35;overflow-wrap:anywhere;cursor:pointer}
+.it .cd{font-size:13px;color:var(--mute)}
+.qty{display:flex;align-items:center;gap:6px}
+.qty button{min-width:44px;padding:0}
+.qty .n{min-width:46px;text-align:center;font-size:28px;font-weight:700;cursor:pointer}
+.cmp{display:flex;gap:10px;align-items:center;font-size:14px;white-space:nowrap}
+.cmp b{font-size:22px}
+.it.bad{background:light-dark(#fdecee,#2c1518)}
+.it.good .st{color:var(--ok)}.it.bad .st{color:var(--red)}
+.st{font-weight:900;font-size:14px;white-space:nowrap}
+.fix{grid-column:1/-1}
+.fix button{min-height:40px;font-size:14px}
+.tot{display:flex;justify-content:space-between;padding:10px 12px;background:light-dark(#f1ebe1,#28221b);font-weight:700}
+.empty{padding:22px 16px;color:var(--mute);text-align:center}
+</style>
+<div class="wrap">
+  <h2 id="listTitle">この箱の中身</h2>
+  <div class="list" id="list"></div>
+  <div class="row" id="rcActs" style="margin-top:10px"></div>
+</div>
+
+<style>
+.shelf{margin-bottom:14px}
+.shelf h3{font-size:15px;margin:0 0 6px;color:var(--mute)}
+.bx{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;width:100%;text-align:left;margin-top:6px;padding:8px 12px;min-height:52px}
+.bx.cur{border-color:var(--ink);border-width:2.5px}
+.bx .s{font-size:13px;font-weight:700;white-space:nowrap}
+.s.ok{color:var(--ok)}.s.rc{color:var(--red)}.s.no{color:var(--mute)}
+</style>
+<div class="wrap">
+  <h2>全体（棚・箱ごと）</h2>
+  <div id="sum"></div>
+</div>
+
+<style>
+.ex textarea{width:100%;min-height:120px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:inherit;font:13px/1.4 ui-monospace,monospace;padding:10px}
+</style>
+<div class="wrap ex">
+  <h2>書き出し・商品名</h2>
+  <div class="row"><button id="copyCsv">CSVをコピー</button><button id="saveCsv" hidden>CSVを保存</button></div>
+  <p class="small">列：棚, 箱, JAN, 商品名, 数量, 確認状態</p>
+  <div class="row" style="margin-top:14px"><button id="dictBtn">商品名リストを読込（CSV）</button><input type="file" id="dictIn" accept=".csv,text/csv" hidden></div>
+  <p class="small" id="dictInfo">アマサーチ等のCSVから「JAN」と「商品名」の列を探して、JANに商品名を表示します。</p>
+</div>
+
+<style>
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:9}
+#modal.on{display:flex}
+.sheet{background:var(--card);width:min(560px,100%);max-height:90vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
+.sheet h3{margin:0 0 4px;font-size:19px;overflow-wrap:anywhere}
+.sheet label{display:block;font-size:13px;font-weight:700;color:var(--mute);margin:12px 0 4px}
+.stepper{display:grid;grid-template-columns:64px minmax(0,1fr) 64px;gap:8px}
+.stepper input{text-align:center;font-size:34px;min-height:64px;font-family:"Barlow Condensed",sans-serif}
+.stepper button{font-size:28px;min-height:64px}
+.pre{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:8px}
+.foot{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:16px}
+.foot button{min-height:52px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10;max-width:92vw}
+#toast.on{opacity:1}
+body.camon #toast{bottom:auto;top:57%}
+body.camon{overflow:hidden}
+</style>
+<div id="modal"><div class="sheet" id="sheet"></div></div>
+<div id="toast" role="status"></div>
+<datalist id="shelves"></datalist>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS='tanaoroshi.v1';
+let S={boxes:{},items:{}},cur=null,method='qty',dict={},undo=[],lastId=null;
+let db=null,colB=null,colI=null,ready=false,modalOn=false;
+
+/* ---------- 保存 ---------- */
+function loadLocal(){try{const j=JSON.parse(localStorage.getItem(LS)||'null');if(j){S.boxes=j.boxes||{};S.items=j.items||{};cur=j.cur||null;method=j.method||'qty'}dict=JSON.parse(localStorage.getItem(LS+'.dict')||'{}')}catch(e){}}
+function saveLocal(){try{localStorage.setItem(LS,JSON.stringify({boxes:S.boxes,items:S.items,cur,method}))}catch(e){}}
+const setSync=t=>{$('#sync').textContent=t};
+const dirty=new Set();let flushT=null,busy=false;
+function mark(kind,id){dirty.add(kind+'|'+id);saveLocal();if(db){setSync('保存中…');clearTimeout(flushT);flushT=setTimeout(flush,500)}}
+async function flush(){
+  if(!db||busy)return;busy=true;const keys=[...dirty];dirty.clear();let err=false;
+  for(const k of keys){const[kind,id]=k.split('|');const col=kind==='b'?colB:colI;const v=(kind==='b'?S.boxes:S.items)[id];
+    try{if(v)await col.doc(id).set(v);else await col.doc(id).delete()}catch(e){dirty.add(k);err=true}}
+  busy=false;
+  if(dirty.size){setSync(err?'保存エラー・再試行中':'保存中…');flushT=setTimeout(flush,err?3000:300)}else setSync('クラウド保存済み');
+}
+async function initDb(){
+  let done=false;
+  const local=()=>{if(done)return;done=true;setSync('この端末に保存');ready=true;render()};
+  const t=setTimeout(local,10000);
+  try{
+    if(typeof claude==='undefined'){clearTimeout(t);return local()}
+    const d=await claude.use('db'),u=await claude.use('user');
+    if(done)return;if(!d||!u){clearTimeout(t);return local()}
+    const uid=await u.id();
+    colB=d.collection('data/users/'+uid+'/lists/boxes');colI=d.collection('data/users/'+uid+'/lists/items');
+    const[b,i]=await Promise.all([colB.get(),colI.get()]);
+    if(done)return;done=true;clearTimeout(t);
+    if(b.docs.length||i.docs.length){
+      S.boxes={};S.items={};b.docs.forEach(s=>S.boxes[s.id]={...s.data()});i.docs.forEach(s=>S.items[s.id]={...s.data()});
+      if(!S.boxes[cur])cur=Object.keys(S.boxes)[0]||null;
+    }else if(!(b.metadata&&b.metadata.fromCache)){
+      Object.keys(S.boxes).forEach(id=>dirty.add('b|'+id));Object.keys(S.items).forEach(id=>dirty.add('i|'+id));
+    }
+    db=d;ready=true;saveLocal();setSync('クラウド保存済み');render();if(dirty.size)flush();
+  }catch(e){clearTimeout(t);local()}
+}
+
+/* ---------- 便利関数 ---------- */
+const iid=(b,c)=>b+'_'+c.replace(/[^A-Za-z0-9-]/g,'-');
+const itemsOf=b=>Object.entries(S.items).filter(([,v])=>v.box===b).sort((a,b2)=>b2[1].t-a[1].t);
+const shelvesList=()=>[...new Set(Object.values(S.boxes).map(b=>b.shelf||'未設定'))].sort();
+let ac;
+function beep(f){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f||1300;g.gain.value=.07;o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.07)}catch(e){}try{navigator.vibrate&&navigator.vibrate(25)}catch(e){}}
+let toastT;function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('on'),2200)}
+function openModal(html,bind){$('#sheet').innerHTML=html;$('#modal').classList.add('on');modalOn=true;bind&&bind()}
+function closeModal(){$('#modal').classList.remove('on');modalOn=false}
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
+
+/* ---------- 箱 ---------- */
+function setBox(id){cur=id;saveLocal();render()}
+function newBox(name,shelf){
+  name=name.trim();if(!name)return toast('箱の名前を入れてください');
+  if(Object.values(S.boxes).some(b=>b.name===name))return toast('同じ名前の箱があります');
+  const id='b'+Date.now().toString(36);S.boxes[id]={name,shelf:(shelf||'').trim()||'未設定',rc:false,show:false,ok:0};
+  mark('b',id);closeModal();setBox(id);toast('箱「'+name+'」を作成');
+}
+function boxDlg(prefill){
+  const groups=shelvesList().map(s=>`<label>${esc(s)}</label><div class="row">${Object.entries(S.boxes).filter(([,b])=>(b.shelf||'未設定')===s).map(([id,b])=>`<button data-b="${esc(id)}" ${id===cur?'class="pri"':''}>${esc(b.name)}</button>`).join('')}</div>`).join('');
+  openModal(`<h3>箱を選ぶ・作る</h3>${groups||'<p class="small">まだ箱がありません。</p>'}
+   <label for="nbN">新しい箱の名前</label><input id="nbN" value="${esc(prefill||'')}" placeholder="例：A-1">
+   <label for="nbS">置いてある棚</label><input id="nbS" list="shelves" placeholder="例：押入れ上段" value="${esc(cur&&S.boxes[cur]?S.boxes[cur].shelf:'')}">
+   <div class="foot"><button id="mc">閉じる</button><button class="pri" id="nbGo">箱を作る</button></div>`,()=>{
+    $('#sheet').querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{closeModal();setBox(b.dataset.b)});
+    $('#mc').onclick=closeModal;$('#nbGo').onclick=()=>newBox($('#nbN').value,$('#nbS').value);
+  });
+}
+function moveDlg(){
+  const b=S.boxes[cur];if(!b)return;let armed=false;
+  openModal(`<h3>「${esc(b.name)}」を別の棚へ</h3><p class="small">中身ごと箱の置き場所（棚）を変えます。今：${esc(b.shelf)}</p>
+   <label for="mvS">移動先の棚</label><input id="mvS" list="shelves" value="">
+   <label for="rnN">箱の名前</label><input id="rnN" value="${esc(b.name)}">
+   <div class="foot"><button id="mc">閉じる</button><button class="pri" id="mvGo">変更する</button></div>
+   <div style="margin-top:22px"><button class="warn" id="del">この箱を削除</button></div>`,()=>{
+    $('#mc').onclick=closeModal;
+    $('#mvGo').onclick=()=>{const s=$('#mvS').value.trim(),n=$('#rnN').value.trim();
+      if(n&&n!==b.name&&Object.values(S.boxes).some(x=>x.name===n))return toast('同じ名前の箱があります');
+      if(s)b.shelf=s;if(n)b.name=n;mark('b',cur);closeModal();render();toast(s?'「'+s+'」へ移動しました':'変更しました')};
+    $('#del').onclick=()=>{if(!armed){armed=true;$('#del').textContent='もう一度押すと中身ごと削除';return}
+      itemsOf(cur).forEach(([id])=>{delete S.items[id];mark('i',id)});delete S.boxes[cur];mark('b',cur);
+      cur=Object.keys(S.boxes)[0]||null;saveLocal();closeModal();render();toast('削除しました')};
+  });
+}
+
+/* ---------- カウント ---------- */
+function count(code,n,over,name){
+  const b=S.boxes[cur],id=iid(cur,code);
+  const old=S.items[id];undo.push({id,prev:old?{...old}:null});if(undo.length>60)undo.shift();
+  const it=old?{...old}:{box:cur,code,name:'',q:0,r:null,t:0};
+  if(name!==undefined)it.name=name;if(!it.name&&dict[code])it.name=dict[code];
+  if(b.rc)it.r=over?n:(it.r||0)+n;else it.q=Math.max(0,over?n:it.q+n);
+  if(b.rc)it.r=Math.max(0,it.r);
+  it.t=Date.now();S.items[id]=it;lastId=id;
+  if(b.ok&&!b.rc){b.ok=0;mark('b',cur)}
+  mark('i',id);render(true);
+}
+function doUndo(){const u=undo.pop();if(!u)return toast('戻せる操作がありません');
+  if(u.prev)S.items[u.id]=u.prev;else delete S.items[u.id];mark('i',u.id);lastId=u.prev?u.id:null;render();toast('1つ戻しました')}
+function onCode(raw){
+  const code=String(raw||'').trim();if(!code||!ready)return;
+  const bx=Object.entries(S.boxes).find(([,b])=>b.name===code||'BOX:'+b.name===code);
+  if(bx){beep(700);setBox(bx[0]);return toast('箱「'+bx[1].name+'」に切り替えました')}
+  if(/^BOX:/i.test(code))return boxDlg(code.slice(4));
+  if(!cur||!S.boxes[cur]){toast('先に箱を作ってください');return boxDlg()}
+  beep();
+  if(method==='one')count(code,1);else qtyDlg(code,false);
+}
+function qtyDlg(code,over){
+  const b=S.boxes[cur],it=S.items[iid(cur,code)];
+  const now=it?(b.rc?(it.r||0):it.q):0;let mode=over?'set':'add';
+  openModal(`<h3>${esc((it&&it.name)||dict[code]||'商品')}</h3><div class="small">${esc(code)}　今の数：<b class="num" style="font-size:18px">${now}</b>${b.rc?'（リカウント）':''}</div>
+   <div class="seg" style="margin-top:10px"><button id="mAdd" aria-pressed="${mode==='add'}">今の数に足す</button><button id="mSet" aria-pressed="${mode==='set'}">この数にする</button></div>
+   <label for="qN">数量</label>
+   <div class="stepper"><button id="qM" aria-label="1減らす">−</button><input id="qN" type="number" inputmode="numeric" min="0" value="${over?now:1}"><button id="qP" aria-label="1増やす">＋</button></div>
+   <div class="pre">${[1,2,3,5,10].map(n=>`<button data-n="${n}">${n}</button>`).join('')}</div>
+   <label for="qName">商品名（任意）</label><input id="qName" value="${esc((it&&it.name)||dict[code]||'')}">
+   <div class="foot"><button id="mc">取消</button><button class="pri" id="qGo">確定</button></div>
+   ${it?'<div style="margin-top:18px"><button class="warn" id="qDel">この商品を箱から外す</button></div>':''}`,()=>{
+    const q=$('#qN'),sw=m=>{mode=m;$('#mAdd').setAttribute('aria-pressed',m==='add');$('#mSet').setAttribute('aria-pressed',m==='set')};
+    $('#mAdd').onclick=()=>sw('add');$('#mSet').onclick=()=>{sw('set');q.value=now};
+    $('#qM').onclick=()=>q.value=Math.max(0,(+q.value||0)-1);$('#qP').onclick=()=>q.value=(+q.value||0)+1;
+    $('#sheet').querySelectorAll('[data-n]').forEach(x=>x.onclick=()=>q.value=x.dataset.n);
+    const go=()=>{const n=parseInt(q.value,10);if(isNaN(n)||n<0)return toast('数量を入れてください');closeModal();count(code,n,mode==='set',$('#qName').value.trim());refocus()};
+    $('#qGo').onclick=go;q.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();go()}});
+    $('#mc').onclick=()=>{closeModal();refocus()};
+    if($('#qDel'))$('#qDel').onclick=()=>{const id=iid(cur,code);undo.push({id,prev:{...S.items[id]}});delete S.items[id];mark('i',id);closeModal();render();toast('外しました（「1つ戻す」で取消）')};
+    setTimeout(()=>{q.focus();q.select()},50);
+  });
+}
+let scanFocused=false;const refocus=()=>{if(scanFocused)$('#scanIn').focus()};
+
+/* ---------- リカウント ---------- */
+function rcStart(){const b=S.boxes[cur];b.rc=true;b.show=false;itemsOf(cur).forEach(([id,it])=>{it.r=0;mark('i',id)});mark('b',cur);undo=[];render();toast('リカウント開始：もう一度数えてください')}
+function rcCancel(){const b=S.boxes[cur];b.rc=false;b.show=false;itemsOf(cur).forEach(([id,it])=>{if(!it.q)delete S.items[id];else it.r=null;mark('i',id)});mark('b',cur);render();toast('リカウントを中止しました')}
+function rcDone(){const b=S.boxes[cur];itemsOf(cur).forEach(([id,it])=>{if(!it.q)delete S.items[id];else it.r=null;mark('i',id)});b.rc=false;b.show=false;b.ok=Date.now();mark('b',cur);render();beep(1600);toast('照合OK：この箱は確認済みです')}
+function fix(id,how){const it=S.items[id];if(how==='2')it.q=it.r||0;else if(how==='1')it.r=it.q;else it.r=0;mark('i',id);render()}
+
+/* ---------- 表示 ---------- */
+function render(flash){
+  const b=S.boxes[cur];
+  $('#shelves').innerHTML=shelvesList().map(s=>`<option value="${esc(s)}">`).join('');
+  $('#mQty').setAttribute('aria-pressed',method==='qty');$('#mOne').setAttribute('aria-pressed',method==='one');
+  if(!b){
+    $('#tag').innerHTML=`<div class="lab">今数えている箱</div><div class="box">箱を作りましょう</div><p style="margin:4px 0 10px">「A-1」など箱に名前を付け、置いてある棚を決めます。箱の名前のバーコード（またはBOX:名前）を読むと切り替わります。</p><button id="tB">最初の箱を作る</button>`;
+    $('#tB').onclick=()=>boxDlg();
+  }else{
+    const st=b.rc?'リカウント中':b.ok?'確認済み':'未確認';
+    $('#tag').innerHTML=`<div class="lab">今数えている箱</div><div class="box">${esc(b.name)}</div><div class="shelf">棚：${esc(b.shelf)}　・　${st}</div>
+     <div class="row" style="margin-top:10px"><button id="tB">箱を変える</button><button id="tM">棚を移動</button>${b.rc?'':'<button id="tR">リカウント</button>'}</div>
+     ${b.rc?`<div class="rcbar">リカウント中：${b.show?'1回目と照合しています':'1回目の数は隠しています。先入観なしでもう一度数えてください'}</div>`:''}`;
+    $('#tB').onclick=()=>boxDlg();$('#tM').onclick=moveDlg;if($('#tR'))$('#tR').onclick=rcStart;
+  }
+  const L=lastId&&S.items[lastId];
+  if(L&&L.box===cur){const n=b&&b.rc?(L.r||0):L.q;
+    $('#last').innerHTML=`<div class="nm">${esc(L.name||'（商品名なし）')}</div><div class="big num">${n}</div><div class="cd num">${esc(L.code)}</div>
+     <div class="acts row"><button id="lM">−1</button><button id="lE">数を直す</button><button id="lU">1つ戻す</button></div>`;
+    $('#lM').onclick=()=>count(L.code,-1);$('#lE').onclick=()=>qtyDlg(L.code,true);$('#lU').onclick=doUndo;
+    if(flash){const el=$('#last');el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash')}
+  }else $('#last').innerHTML=`<div class="nm">${b?'スキャンするとここに大きく表示されます':'—'}</div><div class="big num">0</div><div class="cd">${method==='one'?'1回読むごとに+1':'読んだあと数を入力'}</div><div class="acts row"><button id="lU">1つ戻す</button></div>`,$('#lU').onclick=doUndo;
+  renderList(b);renderSum();if(camOn)updCam();
+}
+function renderList(b){
+  const rows=b?itemsOf(cur):[];
+  $('#listTitle').textContent=b?(b.rc?'リカウント（'+b.name+'）':'この箱の中身（'+b.name+'）'):'この箱の中身';
+  if(!rows.length){$('#list').innerHTML='<div class="empty">まだ何も数えていません</div>';$('#rcActs').innerHTML=b&&b.rc?'<button id="rcX">中止</button>':'';if($('#rcX'))$('#rcX').onclick=rcCancel;return}
+  let bad=0,sum=0;
+  $('#list').innerHTML=rows.map(([id,it])=>{
+    const nm=`<div><div class="nm" data-e="${esc(it.code)}">${esc(it.name||'（商品名なし）')}</div><div class="cd num">${esc(it.code)}</div></div>`;
+    if(!b.rc){sum+=it.q;return `<div class="it">${nm}<div class="qty"><button data-m="${esc(it.code)}">−</button><span class="n num" data-e="${esc(it.code)}">${it.q}</span><button data-p="${esc(it.code)}">＋</button></div></div>`}
+    const r=it.r||0;sum+=r;
+    if(!b.show)return `<div class="it">${nm}<div class="qty"><button data-m="${esc(it.code)}">−</button><span class="n num" data-e="${esc(it.code)}">${r}</span><button data-p="${esc(it.code)}">＋</button></div></div>`;
+    const ok=r===it.q;if(!ok)bad++;
+    return `<div class="it ${ok?'good':'bad'}">${nm}<div class="cmp"><span>1回目 <b class="num">${it.q}</b></span><span>2回目 <b class="num">${r}</b></span><span class="st">${ok?'一致':'差 '+(r-it.q>0?'+':'')+(r-it.q)}</span></div>
+     ${ok?'':`<div class="fix row"><button data-f2="${esc(id)}">2回目を採用</button><button data-f1="${esc(id)}">1回目を採用</button><button data-f0="${esc(id)}">もう一度数える</button></div>`}</div>`;
+  }).join('')+`<div class="tot"><span>合計 ${rows.length}品目</span><span class="num">${sum}個</span></div>`;
+  const L=$('#list');
+  L.querySelectorAll('[data-p]').forEach(x=>x.onclick=()=>count(x.dataset.p,1));
+  L.querySelectorAll('[data-m]').forEach(x=>x.onclick=()=>count(x.dataset.m,-1));
+  L.querySelectorAll('[data-e]').forEach(x=>x.onclick=()=>qtyDlg(x.dataset.e,true));
+  L.querySelectorAll('[data-f2]').forEach(x=>x.onclick=()=>fix(x.dataset.f2,'2'));
+  L.querySelectorAll('[data-f1]').forEach(x=>x.onclick=()=>fix(x.dataset.f1,'1'));
+  L.querySelectorAll('[data-f0]').forEach(x=>x.onclick=()=>{fix(x.dataset.f0,'0');toast('その商品を0から数え直してください')});
+  const A=$('#rcActs');
+  if(!b.rc)A.innerHTML='';
+  else if(!b.show)A.innerHTML='<button class="pri" id="rcS">数え終わった：1回目と照合</button><button id="rcX">中止</button>';
+  else A.innerHTML=bad?`<span class="st" style="color:var(--red)">不一致 ${bad}件：直すと完了できます</span><button id="rcX">中止</button>`:'<button class="pri" id="rcD">全て一致：確認済みにする</button>';
+  if($('#rcS'))$('#rcS').onclick=()=>{b.show=true;mark('b',cur);render()};
+  if($('#rcX'))$('#rcX').onclick=rcCancel;if($('#rcD'))$('#rcD').onclick=rcDone;
+}
+function renderSum(){
+  const sh=shelvesList();
+  if(!sh.length){$('#sum').innerHTML='<p class="small">箱を作るとここに棚ごとの一覧が出ます。</p>';return}
+  $('#sum').innerHTML=sh.map(s=>`<div class="shelf"><h3>${esc(s)}</h3>${Object.entries(S.boxes).filter(([,b])=>(b.shelf||'未設定')===s).sort((a,c)=>a[1].name.localeCompare(c[1].name,'ja',{numeric:true})).map(([id,b])=>{
+    const its=itemsOf(id),n=its.reduce((a,[,x])=>a+x.q,0);
+    const st=b.rc?'<span class="s rc">リカウント中</span>':b.ok?'<span class="s ok">確認済み</span>':'<span class="s no">未確認</span>';
+    return `<button class="bx ${id===cur?'cur':''}" data-sw="${esc(id)}"><span>${esc(b.name)}</span><span class="num small">${its.length}品目・${n}個</span>${st}</button>`}).join('')}</div>`).join('');
+  $('#sum').querySelectorAll('[data-sw]').forEach(x=>x.onclick=()=>{setBox(x.dataset.sw);window.scrollTo({top:0,behavior:'smooth'})});
+}
+
+/* ---------- 入力 ---------- */
+$('#mQty').onclick=()=>{method='qty';saveLocal();render()};$('#mOne').onclick=()=>{method='one';saveLocal();render()};
+$('#scanIn').addEventListener('focus',()=>scanFocused=true);$('#scanIn').addEventListener('blur',()=>setTimeout(()=>{if(!modalOn)scanFocused=document.activeElement===$('#scanIn')},0));
+$('#scanForm').addEventListener('submit',e=>{e.preventDefault();const v=$('#scanIn').value;$('#scanIn').value='';onCode(v);if(!modalOn)$('#scanIn').focus()});
+
+/* カメラ（ZXing） */
+let zx=null,reader=null,lastCam={c:'',t:0};
+function loadZX(){if(zx)return zx;zx=new Promise((ok,ng)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';s.onload=()=>ok(window.ZXing);s.onerror=()=>{zx=null;ng()};document.head.appendChild(s)});return zx}
+function hints(Z){const h=new Map();h.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.CODE_128,Z.BarcodeFormat.CODE_39,Z.BarcodeFormat.QR_CODE]);h.set(Z.DecodeHintType.TRY_HARDER,true);return h}
+$('#photoBtn').onclick=()=>$('#photoIn').click();
+$('#photoIn').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;toast('読み取り中…');
+  try{const Z=await loadZX();const img=await new Promise((ok,ng)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ng;i.src=URL.createObjectURL(f)});
+    const k=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    const r=await new Z.BrowserMultiFormatReader(hints(Z)).decodeFromImageUrl(c.toDataURL('image/jpeg',.9));onCode(r.getText());
+  }catch(err){toast('読み取れませんでした。バーコードを画面いっぱいに、まっすぐ撮ってください')}
+});
+let camOn=false,cont=true,typ='JAN',torch=false,track=null;
+function camHints(Z){const B=Z.BarcodeFormat,h=new Map();h.set(Z.DecodeHintType.POSSIBLE_FORMATS,typ==='JAN'?[B.EAN_13,B.EAN_8]:[B.EAN_13,B.EAN_8,B.UPC_A,B.CODE_128,B.CODE_39,B.QR_CODE]);return h}
+function hitFx(){const f=$('#frame');f.classList.add('hit');setTimeout(()=>f.classList.remove('hit'),250)}
+async function liveStart(){
+  camOn=true;$('#cam').classList.add('on');document.body.classList.add('camon');updCam();
+  try{const Z=await loadZX();if(!camOn)return;reader=new Z.BrowserMultiFormatReader(camHints(Z),100);
+    await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}},$('#vid'),res=>{
+      if(!res||modalOn||!camOn)return;const c=res.getText(),t=Date.now();
+      if(c===lastCam.c&&t-lastCam.t<(method==='one'?1100:2500))return;lastCam={c,t};hitFx();onCode(c);
+      if(!cont)setTimeout(liveStop,method==='one'?600:0)});
+    const v=$('#vid');track=v.srcObject&&v.srcObject.getVideoTracks?v.srcObject.getVideoTracks()[0]:null;
+    let caps={};try{caps=track&&track.getCapabilities?track.getCapabilities():{}}catch(e){}
+    $('#rowFlash').style.display=caps.torch?'':'none';
+  }catch(err){liveStop();toast('カメラを起動できません。ブラウザの設定でカメラを許可してください')}
+}
+function liveStop(){try{reader&&reader.reset()}catch(e){}reader=null;track=null;torch=false;camOn=false;$('#cam').classList.remove('on');document.body.classList.remove('camon')}
+function updCam(){
+  const b=S.boxes[cur],L=lastId&&S.items[lastId];
+  document.querySelectorAll('[data-fl]').forEach(x=>x.setAttribute('aria-pressed',(x.dataset.fl==='1')===torch));
+  document.querySelectorAll('[data-ct]').forEach(x=>x.setAttribute('aria-pressed',(x.dataset.ct==='1')===cont));
+  $('#typeBtn').textContent=typ;
+  $('#cBox').textContent=b?('箱：'+b.name+'（'+b.shelf+'）'+(b.rc?'・リカウント中':'')):'箱が未選択：箱のQRを読むか、戻って箱を作ってください';
+  const on=L&&L.box===cur;$('#cName').textContent=on?(L.name||'（商品名なし）'):'バーコードを枠に入れてください';
+  $('#cCode').textContent=on?L.code:'';$('#cNum').textContent=on?(b&&b.rc?(L.r||0):L.q):'';
+  $('#cMode').textContent=method==='one'?'読むたびに +1':'読んだら数を入力';
+}
+document.querySelectorAll('[data-fl]').forEach(x=>x.onclick=async()=>{const on=x.dataset.fl==='1';if(!track)return;
+  try{await track.applyConstraints({advanced:[{torch:on}]});torch=on}catch(e){toast('この端末ではライトを操作できません')}updCam()});
+document.querySelectorAll('[data-ct]').forEach(x=>x.onclick=()=>{cont=x.dataset.ct==='1';updCam()});
+$('#typeBtn').onclick=()=>{typ=typ==='JAN'?'全部':'JAN';toast(typ==='JAN'?'JANだけ読みます（速い）':'QR・CODE128も読みます（箱ラベル用）');liveStop();liveStart()};
+$('#cMode').onclick=()=>{method=method==='one'?'qty':'one';saveLocal();render()};
+$('#cUndo').onclick=doUndo;$('#camBack').onclick=liveStop;$('#liveBtn').onclick=liveStart;
+
+/* 書き出し・辞書 */
+function csv(){const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const out=[['棚','箱','JAN','商品名','数量','確認状態']];
+  Object.entries(S.boxes).sort((a,b)=>(a[1].shelf+a[1].name).localeCompare(b[1].shelf+b[1].name,'ja',{numeric:true})).forEach(([id,b])=>itemsOf(id).forEach(([,it])=>out.push([b.shelf,b.name,it.code,it.name||dict[it.code]||'',it.q,b.rc?'リカウント中':b.ok?'確認済み':'未確認'])));
+  return String.fromCharCode(0xFEFF)+out.map(r=>r.map(q).join(',')).join('\r\n')}
+$('#copyCsv').onclick=async()=>{try{await navigator.clipboard.writeText(csv().slice(1));toast('コピーしました')}catch(e){openModal(`<h3>CSV</h3><p class="small">長押しして全選択→コピーしてください。</p><textarea style="width:100%;min-height:200px">${esc(csv().slice(1))}</textarea><div class="foot"><span></span><button id="mc">閉じる</button></div>`,()=>$('#mc').onclick=closeModal)}};
+(async()=>{try{if(typeof claude==='undefined'){const btn=$('#saveCsv');btn.hidden=false;btn.onclick=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv()],{type:'text/csv'}));a.download=`棚卸し_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}.csv`;document.body.appendChild(a);a.click();a.remove()};return}const dl=await claude.use('downloads');if(!dl)return;const btn=$('#saveCsv');btn.hidden=false;
+  btn.onclick=async()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');try{await dl.save({filename:`棚卸し_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}.csv`,data:new Blob([csv()],{type:'text/csv'})})}catch(e){toast('保存できませんでした')}}}catch(e){}})();
+$('#dictBtn').onclick=()=>$('#dictIn').click();
+$('#dictIn').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;const buf=await f.arrayBuffer();
+  let txt=new TextDecoder('utf-8').decode(buf);if(txt.includes(String.fromCharCode(0xFFFD)))try{txt=new TextDecoder('shift_jis').decode(buf)}catch(err){}
+  const rows=[];let row=[],cell='',qt=false;for(let i=0;i<txt.length;i++){const ch=txt[i];
+    if(qt){if(ch==='"'){if(txt[i+1]==='"'){cell+='"';i++}else qt=false}else cell+=ch}
+    else if(ch==='"')qt=true;else if(ch===','){row.push(cell);cell=''}else if(ch==='\n'){row.push(cell);rows.push(row);row=[];cell=''}else if(ch!=='\r')cell+=ch}
+  if(cell||row.length){row.push(cell);rows.push(row)}
+  const h=(rows[0]||[]).map(s=>s.replace(/^\uFEFF/,'').trim());const j=h.findIndex(s=>/JAN|バーコード|EAN/i.test(s)),n=h.findIndex(s=>/商品名|タイトル|品名/.test(s));
+  if(j<0||n<0)return toast('「JAN」と「商品名」の列が見つかりません');
+  let c=0;rows.slice(1).forEach(r=>{const k=(r[j]||'').trim(),v=(r[n]||'').trim();if(k&&v){dict[k]=v;c++}});
+  try{localStorage.setItem(LS+'.dict',JSON.stringify(dict))}catch(err){}
+  Object.entries(S.items).forEach(([id,it])=>{if(!it.name&&dict[it.code]){it.name=dict[it.code];mark('i',id)}});
+  $('#dictInfo').textContent=c+'件の商品名を読み込みました（この端末に保存）。';render();
+});
+
+loadLocal();render();initDb();
+}
+</script>
+</body>
+</html>
