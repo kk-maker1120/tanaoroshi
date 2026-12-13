@@ -430,7 +430,7 @@ $('#photoIn').addEventListener('change',async e=>{
   }catch(err){toast('読み取れませんでした。バーコードを画面いっぱいに、まっすぐ撮ってください')}
 });
 let camOn=false,cont=true,typ='JAN',torch=false,track=null;
-function camHints(Z){const B=Z.BarcodeFormat,h=new Map();h.set(Z.DecodeHintType.POSSIBLE_FORMATS,typ==='JAN'?[B.EAN_13,B.EAN_8]:[B.EAN_13,B.EAN_8,B.UPC_A,B.CODE_128,B.CODE_39,B.QR_CODE]);return h}
+function camHints(Z){const B=Z.BarcodeFormat,h=new Map();h.set(Z.DecodeHintType.POSSIBLE_FORMATS,typ==='JAN'?[B.EAN_13,B.EAN_8,B.QR_CODE]:[B.EAN_13,B.EAN_8,B.UPC_A,B.CODE_128,B.CODE_39,B.QR_CODE]);return h}
 function hitFx(){const f=$('#frame');f.classList.add('hit');setTimeout(()=>f.classList.remove('hit'),250)}
 async function liveStart(){
   camOn=true;$('#cam').classList.add('on');document.body.classList.add('camon');updCam();
@@ -458,7 +458,7 @@ function updCam(){
 document.querySelectorAll('[data-fl]').forEach(x=>x.onclick=async()=>{const on=x.dataset.fl==='1';if(!track)return;
   try{await track.applyConstraints({advanced:[{torch:on}]});torch=on}catch(e){toast('この端末ではライトを操作できません')}updCam()});
 document.querySelectorAll('[data-ct]').forEach(x=>x.onclick=()=>{cont=x.dataset.ct==='1';updCam()});
-$('#typeBtn').onclick=()=>{typ=typ==='JAN'?'全部':'JAN';toast(typ==='JAN'?'JANだけ読みます（速い）':'QR・CODE128も読みます（箱ラベル用）');liveStop();liveStart()};
+$('#typeBtn').onclick=()=>{typ=typ==='JAN'?'全部':'JAN';toast(typ==='JAN'?'JANと箱ラベルのQRを読みます':'ほかのバーコードも読みます');liveStop();liveStart()};
 $('#cMode').onclick=()=>{method=method==='one'?'qty':'one';saveLocal();render()};
 $('#cUndo').onclick=doUndo;$('#camBack').onclick=liveStop;$('#liveBtn').onclick=liveStart;
 
