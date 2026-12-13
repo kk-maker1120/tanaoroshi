@@ -52,6 +52,9 @@ header h1{font-size:22px;margin:0;font-weight:900;letter-spacing:.02em;color:#1a
 .tag .shelf{font-weight:700}
 .day{margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-weight:700}
 .day input{width:auto;min-width:170px;font-family:"Barlow Condensed",sans-serif;font-size:19px}
+.pfx{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;border:1.5px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
+.pfx span{padding:0 4px 0 14px;font-size:24px;font-weight:700}
+.pfx input{border:0;font-size:24px;font-family:"Barlow Condensed",sans-serif;min-height:52px;padding-left:2px}
 .day .warn{color:var(--red);font-size:13px}
 .tag button{background:rgba(255,255,255,.7);border-color:rgba(0,0,0,.25);color:#1a140c}
 .rcbar{margin-top:10px;background:#1a140c;color:#ffd98a;border-radius:10px;padding:8px 12px;font-weight:700;font-size:14px}
@@ -264,14 +267,16 @@ function newBox(name,shelf){
   const id='b'+Date.now().toString(36);S.boxes[id]={name,shelf:(shelf||'').trim()||'未設定',rc:false,show:false,ok:0};
   mark('b',id);closeModal();setBox(id);toast('箱「'+name+'」を作成');
 }
+function nextNo(){let m=0;Object.values(S.boxes).forEach(b=>{const x=/^A-(\d+)$/.exec(b.name);if(x)m=Math.max(m,+x[1])});return String(m+1)}
 function boxDlg(prefill){
   const groups=shelvesList().map(s=>`<label>${esc(s)}</label><div class="row">${Object.entries(S.boxes).filter(([,b])=>(b.shelf||'未設定')===s).map(([id,b])=>`<button data-b="${esc(id)}" ${id===cur?'class="pri"':''}>${esc(b.name)}</button>`).join('')}</div>`).join('');
   openModal(`<h3>箱を選ぶ・作る</h3>${groups||'<p class="small">まだ箱がありません。</p>'}
-   <label for="nbN">新しい箱の名前</label><input id="nbN" value="${esc(prefill||'')}" placeholder="例：A-1">
+   <label for="nbN">新しい箱の番号</label><div class="pfx"><span class="num">A-</span><input id="nbN" type="text" inputmode="numeric" pattern="[0-9]*" value="${esc(prefill?String(prefill).replace(/^A-/i,''):nextNo())}" placeholder="1"></div>
    <label for="nbS">置いてある棚</label><input id="nbS" list="shelves" placeholder="例：押入れ上段" value="${esc(cur&&S.boxes[cur]?S.boxes[cur].shelf:'')}">
    <div class="foot"><button id="mc">閉じる</button><button class="pri" id="nbGo">箱を作る</button></div>`,()=>{
     $('#sheet').querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{closeModal();setBox(b.dataset.b)});
-    $('#mc').onclick=closeModal;$('#nbGo').onclick=()=>newBox($('#nbN').value,$('#nbS').value);
+    $('#mc').onclick=closeModal;const go=()=>{const n=$('#nbN').value.trim().replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));if(!n)return toast('番号を入れてください');newBox('A-'+n,$('#nbS').value)};
+    $('#nbGo').onclick=go;$('#nbN').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();go()}});setTimeout(()=>{$('#nbN').focus();$('#nbN').select()},50);
   });
 }
 function moveDlg(){
@@ -350,7 +355,7 @@ function render(flash){
   $('#shelves').innerHTML=shelvesList().map(s=>`<option value="${esc(s)}">`).join('');
   $('#mQty').setAttribute('aria-pressed',method==='qty');$('#mOne').setAttribute('aria-pressed',method==='one');
   if(!b){
-    $('#tag').innerHTML=`<div class="lab">今数えている箱</div><div class="box">箱を作りましょう</div><p style="margin:4px 0 10px">「A-1」など箱に名前を付け、置いてある棚を決めます。箱の名前のバーコード（またはBOX:名前）を読むと切り替わります。</p><button id="tB">最初の箱を作る</button>`;
+    $('#tag').innerHTML=`<div class="lab">今数えている箱</div><div class="box">箱を作りましょう</div><p style="margin:4px 0 10px">A-1、A-2…と箱に番号を付け、置いてある棚を決めます。箱の名前のバーコード（またはBOX:名前）を読むと切り替わります。</p><button id="tB">最初の箱を作る</button>`;
     $('#tB').onclick=()=>boxDlg();
   }else{
     const st=b.rc?'リカウント中':b.ok?'確認済み':'未確認';
