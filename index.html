@@ -50,6 +50,9 @@ header h1{font-size:22px;margin:0;font-weight:900;letter-spacing:.02em;color:#1a
 .tag .lab{font-size:13px;font-weight:700;opacity:.75}
 .tag .box{font-size:clamp(30px,8vw,44px);font-weight:900;line-height:1.05;margin:2px 0 4px;overflow-wrap:anywhere;padding-right:28px}
 .tag .shelf{font-weight:700}
+.day{margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-weight:700}
+.day input{width:auto;min-width:170px;font-family:"Barlow Condensed",sans-serif;font-size:19px}
+.day .warn{color:var(--red);font-size:13px}
 .tag button{background:rgba(255,255,255,.7);border-color:rgba(0,0,0,.25);color:#1a140c}
 .rcbar{margin-top:10px;background:#1a140c;color:#ffd98a;border-radius:10px;padding:8px 12px;font-weight:700;font-size:14px}
 .seg{display:grid;grid-template-columns:1fr 1fr;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;margin-top:14px;background:var(--card)}
@@ -83,6 +86,7 @@ header h1{font-size:22px;margin:0;font-weight:900;letter-spacing:.02em;color:#1a
 #cMode{background:#fff!important;color:#111!important}
 </style>
 <div class="wrap">
+  <div class="day"><label for="dayIn">棚卸実施日</label><input type="date" id="dayIn"><span class="warn" id="dayWarn"></span></div>
   <section class="tag" id="tag"></section>
   <div class="seg" role="group" aria-label="入力方法">
     <button id="mQty" aria-pressed="true">スキャン→数を入力</button>
@@ -168,7 +172,9 @@ header h1{font-size:22px;margin:0;font-weight:900;letter-spacing:.02em;color:#1a
 <div class="wrap ex">
   <h2>書き出し・商品名</h2>
   <div class="row"><button id="copyCsv">CSVをコピー</button><button id="saveCsv" hidden>CSVを保存</button></div>
-  <p class="small">列：棚, 箱, JAN, 商品名, 数量, 確認状態</p>
+  <p class="small">列：棚卸実施日, 保管場所（自宅）, 棚, 箱, JAN, 商品名, 数量, 確認状態, 最終記録日時。ファイル名に保存日時が入るので、前のCSVを上書きしません。</p>
+  <div style="margin-top:14px"><button class="warn" id="resetAll">新しい棚卸を始める（数量を全部消す）</button></div>
+  <p class="small">箱と棚の設定は残ります。先に「CSVを保存」してから押してください。</p>
   <div class="row" style="margin-top:14px"><button id="dictBtn">商品名リストを読込（CSV）</button><input type="file" id="dictIn" accept=".csv,text/csv" hidden></div>
   <p class="small" id="dictInfo">アマサーチ等のCSVから「JAN」と「商品名」の列を探して、JANに商品名を表示します。</p>
 </div>
@@ -200,6 +206,8 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS='tanaoroshi.v1';
 let S={boxes:{},items:{}},cur=null,method='qty',dict={},undo=[],lastId=null;
+const p2=n=>String(n).padStart(2,'0'),today=()=>{const d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
+let day=today();
 let db=null,colB=null,colI=null,ready=false,modalOn=false;
 
 /* ---------- 保存 ---------- */
@@ -291,7 +299,7 @@ function count(code,n,over,name){
   if(name!==undefined)it.name=name;if(!it.name&&dict[code])it.name=dict[code];
   if(b.rc)it.r=over?n:(it.r||0)+n;else it.q=Math.max(0,over?n:it.q+n);
   if(b.rc)it.r=Math.max(0,it.r);
-  it.t=Date.now();S.items[id]=it;lastId=id;
+  it.t=Date.now();it.d=day;S.items[id]=it;lastId=id;
   if(b.ok&&!b.rc){b.ok=0;mark('b',cur)}
   mark('i',id);render(true);
 }
@@ -333,7 +341,7 @@ let scanFocused=false;const refocus=()=>{if(scanFocused)$('#scanIn').focus()};
 /* ---------- リカウント ---------- */
 function rcStart(){const b=S.boxes[cur];b.rc=true;b.show=false;itemsOf(cur).forEach(([id,it])=>{it.r=0;mark('i',id)});mark('b',cur);undo=[];render();toast('リカウント開始：もう一度数えてください')}
 function rcCancel(){const b=S.boxes[cur];b.rc=false;b.show=false;itemsOf(cur).forEach(([id,it])=>{if(!it.q)delete S.items[id];else it.r=null;mark('i',id)});mark('b',cur);render();toast('リカウントを中止しました')}
-function rcDone(){const b=S.boxes[cur];itemsOf(cur).forEach(([id,it])=>{if(!it.q)delete S.items[id];else it.r=null;mark('i',id)});b.rc=false;b.show=false;b.ok=Date.now();mark('b',cur);render();beep(1600);toast('照合OK：この箱は確認済みです')}
+function rcDone(){const b=S.boxes[cur];itemsOf(cur).forEach(([id,it])=>{if(!it.q)delete S.items[id];else{it.r=null;it.d=day}mark('i',id)});b.rc=false;b.show=false;b.ok=Date.now();mark('b',cur);render();beep(1600);toast('照合OK：この箱は確認済みです')}
 function fix(id,how){const it=S.items[id];if(how==='2')it.q=it.r||0;else if(how==='1')it.r=it.q;else it.r=0;mark('i',id);render()}
 
 /* ---------- 表示 ---------- */
@@ -359,6 +367,7 @@ function render(flash){
     if(flash){const el=$('#last');el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash')}
   }else $('#last').innerHTML=`<div class="nm">${b?'スキャンするとここに大きく表示されます':'—'}</div><div class="big num">0</div><div class="cd">${method==='one'?'1回読むごとに+1':'読んだあと数を入力'}</div><div class="acts row"><button id="lU">1つ戻す</button></div>`,$('#lU').onclick=doUndo;
   renderList(b);renderSum();if(camOn)updCam();
+  $('#dayIn').value=day;$('#dayWarn').textContent=day===today()?'':'今日と違う日付で記録中';
 }
 function renderList(b){
   const rows=b?itemsOf(cur):[];
@@ -366,7 +375,7 @@ function renderList(b){
   if(!rows.length){$('#list').innerHTML='<div class="empty">まだ何も数えていません</div>';$('#rcActs').innerHTML=b&&b.rc?'<button id="rcX">中止</button>':'';if($('#rcX'))$('#rcX').onclick=rcCancel;return}
   let bad=0,sum=0;
   $('#list').innerHTML=rows.map(([id,it])=>{
-    const nm=`<div><div class="nm" data-e="${esc(it.code)}">${esc(it.name||'（商品名なし）')}</div><div class="cd num">${esc(it.code)}</div></div>`;
+    const nm=`<div><div class="nm" data-e="${esc(it.code)}">${esc(it.name||'（商品名なし）')}</div><div class="cd num">${esc(it.code)}${it.d?'　実施日 '+esc(it.d):''}</div></div>`;
     if(!b.rc){sum+=it.q;return `<div class="it">${nm}<div class="qty"><button data-m="${esc(it.code)}">−</button><span class="n num" data-e="${esc(it.code)}">${it.q}</span><button data-p="${esc(it.code)}">＋</button></div></div>`}
     const r=it.r||0;sum+=r;
     if(!b.show)return `<div class="it">${nm}<div class="qty"><button data-m="${esc(it.code)}">−</button><span class="n num" data-e="${esc(it.code)}">${r}</span><button data-p="${esc(it.code)}">＋</button></div></div>`;
@@ -392,9 +401,9 @@ function renderSum(){
   const sh=shelvesList();
   if(!sh.length){$('#sum').innerHTML='<p class="small">箱を作るとここに棚ごとの一覧が出ます。</p>';return}
   $('#sum').innerHTML=sh.map(s=>`<div class="shelf"><h3>${esc(s)}</h3>${Object.entries(S.boxes).filter(([,b])=>(b.shelf||'未設定')===s).sort((a,c)=>a[1].name.localeCompare(c[1].name,'ja',{numeric:true})).map(([id,b])=>{
-    const its=itemsOf(id),n=its.reduce((a,[,x])=>a+x.q,0);
+    const its=itemsOf(id),n=its.reduce((a,[,x])=>a+x.q,0),ds=[...new Set(its.map(([,x])=>x.d).filter(Boolean))].sort(),dr=ds.length?(ds[0].slice(5)+(ds.length>1?'〜'+ds[ds.length-1].slice(5):'')):'';
     const st=b.rc?'<span class="s rc">リカウント中</span>':b.ok?'<span class="s ok">確認済み</span>':'<span class="s no">未確認</span>';
-    return `<button class="bx ${id===cur?'cur':''}" data-sw="${esc(id)}"><span>${esc(b.name)}</span><span class="num small">${its.length}品目・${n}個</span>${st}</button>`}).join('')}</div>`).join('');
+    return `<button class="bx ${id===cur?'cur':''}" data-sw="${esc(id)}"><span>${esc(b.name)}</span><span class="num small">${its.length}品目・${n}個${dr?'<br>'+esc(dr):''}</span>${st}</button>`}).join('')}</div>`).join('');
   $('#sum').querySelectorAll('[data-sw]').forEach(x=>x.onclick=()=>{setBox(x.dataset.sw);window.scrollTo({top:0,behavior:'smooth'})});
 }
 
@@ -449,12 +458,14 @@ $('#cMode').onclick=()=>{method=method==='one'?'qty':'one';saveLocal();render()}
 $('#cUndo').onclick=doUndo;$('#camBack').onclick=liveStop;$('#liveBtn').onclick=liveStart;
 
 /* 書き出し・辞書 */
-function csv(){const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const out=[['棚','箱','JAN','商品名','数量','確認状態']];
-  Object.entries(S.boxes).sort((a,b)=>(a[1].shelf+a[1].name).localeCompare(b[1].shelf+b[1].name,'ja',{numeric:true})).forEach(([id,b])=>itemsOf(id).forEach(([,it])=>out.push([b.shelf,b.name,it.code,it.name||dict[it.code]||'',it.q,b.rc?'リカウント中':b.ok?'確認済み':'未確認'])));
+function csv(){const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const out=[['棚卸実施日','保管場所','棚','箱','JAN','商品名','数量','確認状態','最終記録日時']];
+  const ts=t=>{if(!t)return'';const d=new Date(t);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes())};
+  Object.entries(S.boxes).sort((a,b)=>(a[1].shelf+a[1].name).localeCompare(b[1].shelf+b[1].name,'ja',{numeric:true})).forEach(([id,b])=>itemsOf(id).forEach(([,it])=>{if(it.q>0)out.push([it.d||'',  '自宅',b.shelf,b.name,it.code,it.name||dict[it.code]||'',it.q,b.rc?'リカウント中':b.ok?'確認済み':'未確認',ts(it.t)])}));
   return String.fromCharCode(0xFEFF)+out.map(r=>r.map(q).join(',')).join('\r\n')}
+const fname=()=>{const d=new Date();return `棚卸し_自宅_${d.getFullYear()}${p2(d.getMonth()+1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}.csv`};
 $('#copyCsv').onclick=async()=>{try{await navigator.clipboard.writeText(csv().slice(1));toast('コピーしました')}catch(e){openModal(`<h3>CSV</h3><p class="small">長押しして全選択→コピーしてください。</p><textarea style="width:100%;min-height:200px">${esc(csv().slice(1))}</textarea><div class="foot"><span></span><button id="mc">閉じる</button></div>`,()=>$('#mc').onclick=closeModal)}};
-(async()=>{try{if(typeof claude==='undefined'){const btn=$('#saveCsv');btn.hidden=false;btn.onclick=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv()],{type:'text/csv'}));a.download=`棚卸し_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}.csv`;document.body.appendChild(a);a.click();a.remove()};return}const dl=await claude.use('downloads');if(!dl)return;const btn=$('#saveCsv');btn.hidden=false;
-  btn.onclick=async()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');try{await dl.save({filename:`棚卸し_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}.csv`,data:new Blob([csv()],{type:'text/csv'})})}catch(e){toast('保存できませんでした')}}}catch(e){}})();
+(async()=>{try{if(typeof claude==='undefined'){const btn=$('#saveCsv');btn.hidden=false;btn.onclick=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv()],{type:'text/csv'}));a.download=fname();document.body.appendChild(a);a.click();a.remove()};return}const dl=await claude.use('downloads');if(!dl)return;const btn=$('#saveCsv');btn.hidden=false;
+  btn.onclick=async()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');try{await dl.save({filename:fname(),data:new Blob([csv()],{type:'text/csv'})})}catch(e){toast('保存できませんでした')}}}catch(e){}})();
 $('#dictBtn').onclick=()=>$('#dictIn').click();
 $('#dictIn').addEventListener('change',async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;const buf=await f.arrayBuffer();
@@ -471,6 +482,9 @@ $('#dictIn').addEventListener('change',async e=>{
   $('#dictInfo').textContent=c+'件の商品名を読み込みました（この端末に保存）。';render();
 });
 
+$('#dayIn').addEventListener('change',e=>{const v=e.target.value;if(/^\d{4}-\d{2}-\d{2}$/.test(v)){day=v;render();toast('実施日を '+v+' にしました')}else{e.target.value=day}});
+let rArm=false;$('#resetAll').onclick=()=>{if(!rArm){rArm=true;$('#resetAll').textContent='もう一度押すと数量が全部消えます';setTimeout(()=>{rArm=false;$('#resetAll').textContent='新しい棚卸を始める（数量を全部消す）'},5000);return}
+  Object.keys(S.items).forEach(id=>{delete S.items[id];mark('i',id)});Object.entries(S.boxes).forEach(([id,b])=>{b.ok=0;b.rc=false;b.show=false;mark('b',id)});lastId=null;undo=[];rArm=false;saveLocal();render();toast('数量を消しました（箱と棚は残っています）')};
 loadLocal();render();initDb();
 }
 </script>
