@@ -198,6 +198,9 @@ summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:p
 .res div{border:1.5px solid var(--line);border-radius:12px;padding:10px;text-align:center}
 .res b{display:block;font-size:40px;line-height:1}
 .diff{color:var(--red);font-weight:900;font-size:18px}
+#hit{position:fixed;inset:0;z-index:15;pointer-events:none;border:10px solid #2fbf71;opacity:0}
+#hit.on{animation:hit .35s ease-out}
+@keyframes hit{0%{opacity:1;background:rgba(47,191,113,.25)}100%{opacity:0;background:rgba(47,191,113,0)}}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10;max-width:92vw}
 #toast.on{opacity:1}
 body.camon #toast{bottom:auto;top:57%}
@@ -207,6 +210,7 @@ body.camon{overflow:hidden}
 @media (orientation:landscape) and (max-height:520px) and (pointer:coarse){#rot{display:flex}}
 </style>
 <div id="modal"><div class="sheet" id="sheet"></div></div>
+<div id="hit" aria-hidden="true"></div>
 <div id="toast" role="status"></div>
 <div id="rot"><div><b>縦向きに戻してください</b>このツールは縦向き専用です。<br>iPhoneのコントロールセンターで「画面縦向きのロック」をオンにすると、傾けても回転しなくなります。</div></div>
 <datalist id="shelves"></datalist>
@@ -270,8 +274,23 @@ function save(){try{localStorage.setItem(LS,snapshot())}catch(e){if(!saveWarned)
 function logEv(o){S.log.push(Object.assign({at:Date.now(),day},o))}
 
 /* ---------- 画面の部品 ---------- */
-let ac;
-function beep(f){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f||1300;g.gain.value=.07;o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.07)}catch(e){}try{navigator.vibrate&&navigator.vibrate(25)}catch(e){}}
+/* 読み取りの合図：振動・音・画面の光 */
+let ac=null;
+function audioUnlock(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(e){}}
+document.addEventListener('pointerdown',audioUnlock,{passive:true});document.addEventListener('touchend',audioUnlock,{passive:true});
+const hLab=document.createElement('label'),hIn=document.createElement('input');
+hIn.type='checkbox';hIn.setAttribute('switch','');hIn.tabIndex=-1;hLab.setAttribute('aria-hidden','true');
+hLab.style.cssText='position:fixed;left:-200px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden';hLab.appendChild(hIn);document.body.appendChild(hLab);
+function haptic(){
+  try{if(navigator.vibrate&&navigator.vibrate(40))return}catch(e){}
+  const a=document.activeElement;try{hLab.click()}catch(e){}           /* iPhone（iOS 18以降のSafari）はスイッチ切替の振動を使う */
+  if(a&&a!==document.activeElement&&a.focus)try{a.focus({preventScroll:true})}catch(e){}
+}
+function flashAll(){const f=$('#hit');f.classList.remove('on');void f.offsetWidth;f.classList.add('on')}
+function beep(f){
+  haptic();flashAll();
+  try{audioUnlock();if(ac){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f||1300;g.gain.value=.12;o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.09)}}catch(e){}
+}
 let toastT;function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('on'),2400)}
 function openModal(html,bind){$('#sheet').innerHTML=html;$('#modal').classList.add('on');modalOn=true;bind&&bind()}
 function closeModal(){$('#modal').classList.remove('on');modalOn=false}
