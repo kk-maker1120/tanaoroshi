@@ -163,8 +163,8 @@ summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:p
 </style>
 <div class="wrap">
   <h2>保存</h2>
-  <div class="save"><button class="pri" id="saveCsv">在庫CSVを保存</button><button id="bkBtn">バックアップを保存</button></div>
-  <p class="small">在庫CSVは照合用、バックアップ（JSON）はデータ全部の控えです。ファイル名に保存日時が入るので、前のファイルは上書きされません。</p>
+  <div class="save"><button class="pri" id="saveCsv">在庫CSVを送る・保存</button><button id="bkBtn">バックアップを保存</button></div>
+  <p class="small">在庫CSVは、送る箱を選んで出せます（1箱だけ・何箱か・全部）。在庫CSVは照合用、バックアップ（JSON）はデータ全部の控えです。ファイル名に保存日時が入るので、前のファイルは上書きされません。</p>
   <details>
     <summary>その他の操作</summary>
     <div class="more">
@@ -194,6 +194,11 @@ summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:p
 .pfx{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;border:1.5px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
 .pfx span{padding:0 4px 0 14px;font-size:24px;font-weight:700}
 .pfx input{border:0;font-size:24px;font-family:"Barlow Condensed",sans-serif;min-height:52px;padding-left:2px}
+.ph{font-size:13px;font-weight:700;color:var(--mute);margin:14px 0 2px}
+.sheet label.pick{display:grid;grid-template-columns:28px minmax(0,1fr) auto auto;gap:10px;align-items:center;font-size:16px;color:var(--ink);margin:0;padding:6px 2px;border-bottom:1px solid var(--line);min-height:50px;font-weight:700}
+.pick input{width:24px;height:24px;min-height:0;margin:0;accent-color:var(--blue)}
+.pick .s{font-size:13px;white-space:nowrap}
+#pInfo{min-height:20px}#pInfo.bad{color:var(--red);font-weight:700}
 .res{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
 .res div{border:1.5px solid var(--line);border-radius:12px;padding:10px;text-align:center}
 .res b{display:block;font-size:40px;line-height:1}
@@ -487,9 +492,9 @@ $('#cUndo').onclick=doUndo;$('#camBack').onclick=liveStop;$('#liveBtn').onclick=
 const cq=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
 const toCsv=rows=>String.fromCharCode(0xFEFF)+rows.map(r=>r.map(cq).join(',')).join('\r\n');
 function saveFile(name,text,mime){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:mime}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
-function invCsv(){const out=[['棚卸実施日','保管場所','棚','箱','JAN','管理ID','商品名','数量','備考','箱の確認状態','箱の確認日時','最終記録日時']];
-  Object.entries(S.boxes).sort(boxSort).forEach(([id,b])=>itemsOf(id).slice().sort((x,y)=>x[1].code.localeCompare(y[1].code)).forEach(([,it])=>{
-    if(it.q>0)out.push([it.d||'','自宅',b.shelf,b.name,it.k==='id'?'':it.code,it.k==='id'?it.code:'',nameOf(it),it.q,it.m||'',boxState(b),b.ok?ts(b.ok):'',ts(it.t)])}));
+function invCsv(ids){const set=ids?new Set(ids):null,out=[['棚卸実施日','保管場所','棚','箱','JAN','管理ID','商品名','数量','備考','箱の確認状態','箱の確認日時','最終記録日時']];
+  Object.entries(S.boxes).sort(boxSort).forEach(([id,b])=>{if(set&&!set.has(id))return;itemsOf(id).slice().sort((x,y)=>x[1].code.localeCompare(y[1].code)).forEach(([,it])=>{
+    if(it.q>0)out.push([it.d||'','自宅',b.shelf,b.name,it.k==='id'?'':it.code,it.k==='id'?it.code:'',nameOf(it),it.q,it.m||'',boxState(b),b.ok?ts(b.ok):'',ts(it.t)])})});
   return toCsv(out)}
 function boxCsvText(){const now=ts(Date.now()),out=[['棚','箱','箱の確認状態','確認日時','空箱','品目数','合計数量','最初の実施日','最後の実施日','出力日時']];
   Object.entries(S.boxes).sort(boxSort).forEach(([id,b])=>{const its=itemsOf(id).filter(([,x])=>x.q>0),ds=its.map(([,x])=>x.d).filter(Boolean).sort();
@@ -499,14 +504,42 @@ function rcCsvText(){const out=[['記録日時','棚卸実施日','操作','箱'
   S.log.forEach(l=>{const t1=l.t1??l.q1??'',t2=l.t2??l.r??'';const d=(t1!==''&&t2!==''&&t2!==null)?(+t2)-(+t1):'';
     out.push([ts(l.at),l.day||'',l.ev||'',l.box||'',l.shelf||'',t1,t2??'',d,l.res||'',l.how||'',l.n??'',l.code||''])});
   return toCsv(out)}
-function guard(fn){
-  const un=Object.values(S.boxes).filter(b=>!b.ok).sort((a,b)=>a.name.localeCompare(b.name,'ja',{numeric:true}));
-  if(!un.length)return fn();
-  openModal(`<h3>未確認の箱が${un.length}箱あります</h3><p>${un.slice(0,40).map(b=>esc(b.name)).join('、')}${un.length>40?' ほか':''}</p>
-   <p class="small">リカウントで合計が一致すると確認済みになります。空箱も、合計0でリカウントすると確認済みになります。このまま保存すると、CSVの「箱の確認状態」は未確認のままです。</p>
-   <div class="foot"><button id="mc">やめる</button><button class="warn" id="gGo">このまま保存</button></div>`,()=>{$('#mc').onclick=closeModal;$('#gGo').onclick=()=>{closeModal();fn()}});
+function exportDlg(){
+  const ent=Object.entries(S.boxes).sort(boxSort);if(!ent.length)return toast('まだ箱がありません');
+  const list=shelvesList().map(sh=>`<div class="ph">${esc(sh)}</div>`+ent.filter(([,b])=>(b.shelf||'未設定')===sh).map(([id,b])=>
+    `<label class="pick"><input type="checkbox" value="${esc(id)}" ${id===cur?'checked':''}><span>${esc(b.name)}</span><span class="small num">${itemsOf(id).length}品目・${totalOf(id)}個</span><span class="s ${b.ok?'ok':'no'}">${boxState(b)}</span></label>`).join('')).join('');
+  openModal(`<h3>在庫CSVを送る・保存</h3><p class="small">送る箱にチェックを入れてください。</p>
+   <div class="row"><button id="pAll">全部</button><button id="pOk">確認済みだけ</button><button id="pNone">全部外す</button></div>
+   <div>${list}</div><p class="small" id="pInfo"></p>
+   <div class="foot" style="grid-template-columns:1fr 1fr"><button id="pSave">ファイルに保存</button><button class="pri" id="pShare">送る</button></div>
+   <div class="row" style="justify-content:center"><button class="link" id="mc">閉じる</button></div>`,()=>{
+    const boxes=[...$('#sheet').querySelectorAll('.pick input')];let armed='';
+    const sel=()=>boxes.filter(x=>x.checked).map(x=>x.value);
+    const upd=()=>{armed='';const ids=sel(),un=ids.filter(id=>!S.boxes[id].ok);const info=$('#pInfo');info.classList.remove('bad');
+      info.textContent=ids.length?`${ids.length}箱を選択中（${ids.reduce((a,id)=>a+totalOf(id),0)}個）`+(un.length?`　うち未確認 ${un.length}箱`:''):'箱が選ばれていません';
+      $('#pSave').textContent='ファイルに保存';$('#pShare').textContent='送る'};
+    boxes.forEach(x=>x.onchange=upd);upd();
+    $('#pAll').onclick=()=>{boxes.forEach(x=>x.checked=true);upd()};
+    $('#pOk').onclick=()=>{boxes.forEach(x=>x.checked=!!S.boxes[x.value].ok);upd()};
+    $('#pNone').onclick=()=>{boxes.forEach(x=>x.checked=false);upd()};
+    $('#mc').onclick=closeModal;
+    const prep=(kind)=>{const ids=sel();if(!ids.length){toast('送る箱を選んでください');return null}
+      const un=ids.filter(id=>!S.boxes[id].ok);
+      if(un.length&&armed!==kind){armed=kind;const info=$('#pInfo');info.classList.add('bad');
+        info.textContent='未確認の箱があります：'+un.map(id=>S.boxes[id].name).sort((a,b)=>a.localeCompare(b,'ja',{numeric:true})).join('、')+'。CSVには「未確認」と記録されます。もう一度押すとこのまま出します。';
+        $(kind==='save'?'#pSave':'#pShare').textContent=kind==='save'?'このまま保存':'このまま送る';return null}
+      const names=ids.map(id=>S.boxes[id].name).sort((a,b)=>a.localeCompare(b,'ja',{numeric:true}));
+      const tag=ids.length===Object.keys(S.boxes).length?'全箱':names.length===1?names[0]:names[0]+'ほか'+(names.length-1)+'箱';
+      return {ids,names,name:'棚卸し_自宅_'+tag+'_'+stamp()+'.csv',text:invCsv(ids)}};
+    $('#pSave').onclick=()=>{const x=prep('save');if(!x)return;saveFile(x.name,x.text,'text/csv');logEv({ev:'在庫CSVを出力',how:'保存：'+x.names.join('、'),n:x.ids.length});save();closeModal();toast('保存しました')};
+    $('#pShare').onclick=()=>{const x=prep('share');if(!x)return;let f;
+      try{f=new File([x.text],x.name,{type:'text/csv'})}catch(e){f=null}
+      if(!f||!navigator.share||!(navigator.canShare&&navigator.canShare({files:[f]}))){toast('この端末では直接送れません。ファイルに保存してから送ってください');return}
+      navigator.share({files:[f],title:x.name}).then(()=>{logEv({ev:'在庫CSVを出力',how:'共有：'+x.names.join('、'),n:x.ids.length});save();closeModal();toast('共有しました')})
+        .catch(e=>{if(e&&e.name!=='AbortError')toast('送れませんでした。ファイルに保存してから送ってください')})};
+  });
 }
-$('#saveCsv').onclick=()=>guard(()=>saveFile('棚卸し_自宅_'+stamp()+'.csv',invCsv(),'text/csv'));
+$('#saveCsv').onclick=exportDlg;
 $('#boxCsv').onclick=()=>saveFile('棚卸し_箱の確認状況_'+stamp()+'.csv',boxCsvText(),'text/csv');
 $('#rcCsv').onclick=()=>{if(!S.log.length)return toast('まだ記録がありません');saveFile('棚卸し_リカウント履歴_'+stamp()+'.csv',rcCsvText(),'text/csv')};
 
