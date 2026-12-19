@@ -351,13 +351,24 @@ function count(code,n,over,ex){
 function doUndo(){const u=undo.pop();if(!u)return toast('戻せる操作がありません');
   if(u.prev)S.items[u.id]=u.prev;else delete S.items[u.id];if(u.box)S.boxes[u.box.id]=u.box.v;
   lastId=u.prev?u.id:null;save();render();toast('1つ戻しました')}
+/* JANの確認：桁数とチェックディジット、商品名リストにあるか */
+function validJan(c){if(!/^(\d{8}|\d{13})$/.test(c))return false;const d=c.split('').map(Number),chk=d.pop();let s=0;d.reverse().forEach((x,i)=>s+=x*(i%2===0?3:1));return (10-s%10)%10===chk}
+const hasDict=()=>Object.keys(dict).length>0;
+const unknown=c=>hasDict()&&!isMid(c)&&!dict[c];
+let rejT=0;function reject(msg){const t=Date.now();if(t-rejT<2500)return;rejT=t;warnBeep();toast(msg)}
+function warnBeep(){haptic();try{audioUnlock();if(ac){[0,.16].forEach(dt=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=380;g.gain.value=.14;o.connect(g).connect(ac.destination);o.start(ac.currentTime+dt);o.stop(ac.currentTime+dt+.1)})}}catch(e){}}
 function onCode(raw){
   const code=String(raw??'').trim();if(!code)return;
   const bx=Object.entries(S.boxes).find(([,b])=>b.name===code||'BOX:'+b.name===code);
   if(bx){beep(700);setBox(bx[0]);return toast('箱「'+bx[1].name+'」に切り替えました')}
   if(/^BOX:/i.test(code))return boxDlg(code.slice(4));
+  if(!isMid(code)){
+    if(!/^\d+$/.test(code))return reject('JANではないコードです（箱ラベル以外のQRなど）。読み込みませんでした');
+    if(code.length!==8&&code.length!==13)return reject('JANは8桁か13桁です。読み込みませんでした');
+    if(!validJan(code))return reject('JANの最後の数字が合いません。読み間違いです。読み直してください');
+  }
   if(!cur||!S.boxes[cur]){toast('先に箱を作ってください');return boxDlg()}
-  beep();
+  if(unknown(code)){warnBeep();toast('商品名リストにないJANです：'+code+'　箱のJANと同じか確認してください')}else beep();
   if(method==='one')count(code,1);else itemDlg(code,false);
 }
 function nextMid(){let n=S.seq+1,id;const used=new Set(Object.values(S.items).map(x=>x.code));while(used.has(id='N-'+String(n).padStart(4,'0')))n++;return id}
@@ -366,6 +377,7 @@ function itemDlg(code,edit){
   const now=it?it.q:0;let mode=edit?'set':'add';
   openModal(`<h3>${isNew?'JANがない商品の登録':esc((it&&nameOf(it))||dict[idCode]||'商品')}</h3>
    <div class="small">${isMid(idCode)?'管理ID':'JAN'}：<span class="num" style="font-size:16px">${esc(idCode)}</span>　今の数：<b class="num" style="font-size:18px">${now}</b></div>
+   ${!isNew&&unknown(idCode)?'<p class="diff" style="font-size:14px;margin:6px 0 0">商品名リストにないJANです。箱に印刷されたJANと同じか確認してください。</p>':''}
    ${edit?'':`<div class="seg" style="margin-top:10px"><button id="mAdd" aria-pressed="true">今の数に足す</button><button id="mSet" aria-pressed="false">この数にする</button></div>`}
    <label for="qN">${edit?'この商品の数':'数量'}</label>${stepper(edit?now:1)}
    <div class="pre">${[1,2,3,5,10].map(n=>`<button data-n="${n}">${n}</button>`).join('')}</div>
@@ -444,7 +456,7 @@ function renderList(b){
   $('#listTitle').textContent=b?'この箱の中身（'+b.name+'）':'この箱の中身';
   if(!rows.length){$('#list').innerHTML='<div class="empty">'+(b&&b.ok?'空箱（確認済み）':'まだ何も数えていません')+'</div>';return}
   $('#list').innerHTML=rows.map(([id,it])=>`<button class="it" data-e="${esc(it.code)}"><div><div class="nm">${esc(nameOf(it)||'（商品名なし）')}</div>
-    <div class="cd num">${it.k==='id'?'管理ID ':''}${esc(it.code)}</div>${it.m?`<div class="cd">備考：${esc(it.m)}</div>`:''}</div><span class="n num">${it.q}</span></button>`).join('')
+    <div class="cd num">${it.k==='id'?'管理ID ':''}${esc(it.code)}${unknown(it.code)?' <span style="color:var(--red);font-weight:700">リストにない</span>':''}</div>${it.m?`<div class="cd">備考：${esc(it.m)}</div>`:''}</div><span class="n num">${it.q}</span></button>`).join('')
     +`<div class="tot"><span>合計 ${rows.length}品目</span><span class="num">${totalOf(cur)}個</span></div>`;
   $('#list').querySelectorAll('[data-e]').forEach(x=>x.onclick=()=>itemDlg(x.dataset.e,true));
 }
@@ -472,8 +484,12 @@ async function liveStart(){
   camOn=true;$('#cam').classList.add('on');document.body.classList.add('camon');updCam();
   try{const Z=await loadZX();if(!camOn)return;const B=Z.BarcodeFormat,h=new Map();h.set(Z.DecodeHintType.POSSIBLE_FORMATS,[B.EAN_13,B.EAN_8,B.QR_CODE]);
     reader=new Z.BrowserMultiFormatReader(h,100);
-    await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}},$('#vid'),res=>{
+    let cand={c:'',t:0,n:0};
+    await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},advanced:[{focusMode:'continuous'}]}},$('#vid'),res=>{
       if(!res||modalOn||!camOn)return;const c=res.getText(),t=Date.now();
+      if(c===cand.c&&t-cand.t<900)cand.n++;else cand={c,t,n:1};cand.t=t;
+      if(cand.n<(c.length===8?3:2))return;            /* 同じ値を続けて読めたときだけ採用（読み間違い防止） */
+      cand={c:'',t:0,n:0};
       if(c===lastCam.c&&t-lastCam.t<(method==='one'?1100:2500))return;lastCam={c,t};hitFx();onCode(c)});
   }catch(err){liveStop();toast('カメラを起動できません。ブラウザの設定でカメラを許可してください')}
 }
